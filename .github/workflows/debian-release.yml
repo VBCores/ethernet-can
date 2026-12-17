@@ -78,7 +78,7 @@ jobs:
           sha256sum ethernet-can-host_amd64.deb ethernet-can-host_arm64.deb install.sh > SHA256SUMS
           flags=(--latest)
           if [[ "$RELEASE_TAG" == *-rc.* ]]; then flags=(--prerelease --latest=false); fi
-          printf -v notes 'Install latest stable:\n```bash\nwget -qO- %s | bash\n```\nThe script always selects the latest stable package for amd64/arm64, verifies its checksum and installs with APT. Ubuntu 22.04 builds; runtime testing uses the existing Ubuntu 24.04 arm64 VM only. Configure the board before first starting ethernet-can.service. No firmware is included.' "https://github.com/$GH_REPO/releases/latest/download/install.sh"
+          printf -v notes 'Install latest stable:\n```bash\nwget -qO- %s | bash\n```\nThe script always selects the latest stable package for amd64/arm64, runs on Ubuntu 22/24; Firmware must be flashed manually' "https://github.com/$GH_REPO/releases/latest/download/install.sh"
           gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" \
             --notes "$notes" \
             "${flags[@]}" ethernet-can-host_amd64.deb ethernet-can-host_arm64.deb install.sh SHA256SUMS
