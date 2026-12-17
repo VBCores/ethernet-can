@@ -20,7 +20,11 @@ Host JSON `network.host_ip` is the **computer** address; `network.device_ip` is 
 
 ## SD and boot
 
-Without SD, DHCP and `ethernetcan.local` are defaults; MAC is derived from the H7 UID. SD supports `network.hostname`, `dhcp`, `device_ip`, `netmask`, `gateway`, `host_ip`, `mac_address`, `wake_on_lan_mac`/`wol_mac`. For static IP set `dhcp:false` together with `device_ip`. Firmware never overwrites user `config.json`; the file must be smaller than 2048 bytes.
+DHCP and `ethernetcan.local` are defaults; MAC is derived from the H7 UID. SD supports `network.hostname`, `dhcp`, `device_ip`, `netmask`, `gateway`, `host_ip`, `mac_address`, `network.wake_on_lan_mac`. For static IP set `dhcp:false` together with `device_ip`. Firmware never overwrites user `config.json`; the file must be smaller than 2048 bytes.
+
+For Wake-on-LAN support, set `network.wake_on_lan_mac` to the wired MAC of the computer, for example `02:11:22:33:44:55`. REST and Serial save it to H7 Flash. An SD setting takes priority. An empty string disables WoL. At boot, H7 waits for the network to be ready and broadcasts a Magic Packet on UDP port 9.
+
+Set the board setting `network.wake_on_lan_retry` to 1–65534 seconds between packets or 0 for one send. An HTTP connection or client UDP packet from the configured `host_ip` stops retries until H7 reboots. For a direct cable without a DHCP server, configure a static board IP via Serial, REST or SD. The sleeping PC must maintain Ethernet link.
 
 SD locks runtime fields `data_plane.host_ip`, `frames_integration_period_ns` and explicit `buses` fields. At boot, firmware validates Flash and SD compatibility; on conflict it tries to build a full configuration from SD and persist it. Without a complete configuration, networking and the panel remain available but CAN waits for setup. INI and `runtime.json` are no longer used.
 

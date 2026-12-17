@@ -11,7 +11,7 @@ You need the board with H7/G4 firmware, power, an Ethernet cable and a Linux com
 | What you want to do | Instructions | SD card |
 | --- | --- | --- |
 | **First setup: connect the computer and board to the same router** | **[Router, no SD](instructions/router_no_sd/README.md)** | Not needed |
-| Connect the computer directly to the board without a router | [Direct cable with static IPs](instructions/p2p_static/README.md) | Required for board IP |
+| Connect the computer directly to the board without a router | [Direct cable with static IPs](instructions/p2p_static/README.md) | Optional on firmware with Serial IPv4 settings |
 | Configure CAN in a browser, also without SD | [Router and web panel](instructions/web_config_runtime/README.md) | Not needed |
 | Lock CAN settings on a card | [SD configuration](instructions/sd_locked_config/README.md) | Required |
 | Connect several boards to one computer | [Multiple boards](instructions/multiple_boards_web_config/README.md) | Required in this example |
@@ -43,7 +43,7 @@ Connect wiring and insert SD with power off, then power the board and CAN device
 
 ## Expectations and gotchas
 
-- **Without SD, a DHCP server is needed**, usually a router. A plain switch or direct cable does not assign IPs. The direct connection guide uses SD and static IPs.
+- By default the board uses DHCP. For a direct cable set a static address via Serial, REST or SD.
 - The default single-board name is `ethernetcan.local`. Multiple boards need distinct addresses; a shared name cannot reliably select a particular board.
 - `network.host_ip` is the **Linux computer's** IPv4; `network.device_ip` is the **board's** IP or name. Reserve the computer IP on the router. In a VM, use the VM's own address and an Ethernet interface accessible inside it.
 - The setup guides enable only bus0 with CAN FD `1000/8000 kbit/s` and 10 ms aggregation. Set the connected device's bitrates. For classic CAN set `data_kbit: 0`. Aggregation time does not set the CAN message frequency.
@@ -52,6 +52,7 @@ Connect wiring and insert SD with power off, then power the board and CAN device
 - A host JSON with `fdcan` or `buses` lets the client overwrite board settings. For browser or Serial configuration omit both sections and the top-level `period_ns`.
 - The service reads every `*.json` directly in `/opt/voltbro/ethernet-can`. Keep one working file per board and store backups elsewhere. Do not run the service and a second manual client at the same time.
 - When changing enabled buses, match `host_interface_map`; restart the service after switching classic/FD. Conflicting SD locks produce `409 Conflict`. Removing SD and rebooting removes locks but keeps persisted CAN settings.
+- Wake-on-LAN is supported, see [reference.md](instructions/reference.md)
 
 ## Per-bus bitrates
 
