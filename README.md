@@ -46,12 +46,20 @@ Connect wiring and insert SD with power off, then power the board and CAN device
 - **Without SD, a DHCP server is needed**, usually a router. A plain switch or direct cable does not assign IPs. The direct connection guide uses SD and static IPs.
 - The default single-board name is `ethernetcan.local`. Multiple boards need distinct addresses; a shared name cannot reliably select a particular board.
 - `network.host_ip` is the **Linux computer's** IPv4; `network.device_ip` is the **board's** IP or name. Reserve the computer IP on the router. In a VM, use the VM's own address and an Ethernet interface accessible inside it.
-- Examples enable only bus0 with CAN FD `1000/8000 kbit/s` and 10 ms aggregation. Set the connected device's bitrates. For classic CAN set `data_kbit: 0`. Aggregation time does not set the CAN message frequency.
+- The setup guides enable only bus0 with CAN FD `1000/8000 kbit/s` and 10 ms aggregation. Set the connected device's bitrates. For classic CAN set `data_kbit: 0`. Aggregation time does not set the CAN message frequency.
 - After startup, expect `active (running)` and `fdcan.config_applied=true`. Frames appear in `candump` only when a CAN device transmits. An accessible panel alone does not prove CAN traffic works.
 - CAN settings persist in Flash across resets without SD. The computer client is still needed for SocketCAN traffic. Without a full configuration, the board opens the panel but waits for CAN setup.
-- A host JSON `fdcan` section means the client controls settings and may overwrite panel changes. For browser configuration use the example without this section.
+- A host JSON with `fdcan` or `buses` lets the client overwrite board settings. For browser or Serial configuration omit both sections and the top-level `period_ns`.
 - The service reads every `*.json` directly in `/opt/voltbro/ethernet-can`. Keep one working file per board and store backups elsewhere. Do not run the service and a second manual client at the same time.
 - When changing enabled buses, match `host_interface_map`; restart the service after switching classic/FD. Conflicting SD locks produce `409 Conflict`. Removing SD and rebooting removes locks but keeps persisted CAN settings.
+
+## Per-bus bitrates
+
+Keep a single `fdcan` object with `period_ns`, `nominal_kbit` and `data_kbit` for uniform rates. For different rates replace it with `buses` alongside `network`. The [complete example](extra/configs/example-per-bus.json) uses Classic CAN at 500 kbit/s on bus0 and CAN FD at 1000/8000 kbit/s on bus1.
+
+The keys in `buses` must exactly match `network.host_interface_map`. Set both `nominal_kbit` (62, 125, 250, 500 or 1000) and `data_kbit` (0 for Classic CAN, 1000, 2000, 4000 or 8000 for CAN FD) for each bus.
+
+The UDP aggregation period applies to the whole board. When using `buses`, set the required `period_ns` key at the same level as `buses`. Individual bus entries cannot specify a period. Use `0` to disable aggregation delays.
 
 ## Firmware and hardware
 

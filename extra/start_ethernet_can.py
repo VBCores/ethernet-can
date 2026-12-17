@@ -60,7 +60,7 @@ def run(cmd: list[str]) -> None:
 
 
 def parse_uint(value, label: str, config_path: Path, max_value: int = 0xFFFFFFFF) -> int:
-    if isinstance(value, bool):
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
         fail(f"invalid {label} in {config_path}: {value}")
     try:
         parsed = int(value)
@@ -150,6 +150,21 @@ def parse_bus_map(network: dict, config_path: Path) -> tuple[dict[int, str], lis
     return interfaces, enabled_buses
 
 
+def parse_bitrates(settings: dict, label: str, config_path: Path) -> tuple[int, int]:
+    rates = []
+    for field, aliases, supported in (
+        ("nominal_kbit", ("nominal_baud", "Nominal_baud"), VALID_NOMINAL_BAUDS),
+        ("data_kbit", ("data_baud", "Data_baud"), VALID_DATA_BAUDS),
+    ):
+        key = f"{label}.{field}"
+        value = read_alias(settings, (field, *aliases), key, config_path)
+        rate = parse_uint(value, key, config_path, max_value=0xFFFF)
+        if rate not in supported:
+            fail(f"unsupported {key} in {config_path}: {rate}")
+        rates.append(rate)
+    return rates[0], rates[1]
+
+
 def load_board_configs(config_paths: list[Path]) -> tuple[str, list[str], list[dict]]:
     host_ip = None
     owners: dict[str, str] = {}
@@ -166,9 +181,14 @@ def load_board_configs(config_paths: list[Path]) -> tuple[str, list[str], list[d
             fail(f"invalid JSON in {config_path}: {exc}")
 
         config = require_mapping(raw_config, "root object", config_path)
-        extra_top_level = set(config) - {"network", "fdcan"}
+        extra_top_level = set(config) - {"network", "fdcan", "buses", "period_ns"}
         if extra_top_level:
             fail(f"unsupported top-level keys in {config_path}: {sorted(extra_top_level)}")
+
+        if "fdcan" in config and "buses" in config:
+            fail(f"choose either fdcan or buses in {config_path}")
+        if "period_ns" in config and "buses" not in config:
+            fail(f"top-level period_ns requires buses in {config_path}")
 
         network = require_mapping(config.get("network"), "network", config_path)
         board_name = config_path.stem
@@ -213,54 +233,50 @@ def load_board_configs(config_paths: list[Path]) -> tuple[str, list[str], list[d
             "interfaces": interfaces,
             "enabled_buses": enabled_buses,
             "classic_buses": [False] * BUS_COUNT,
-            "managed": "fdcan" in config,
+            "managed": "fdcan" in config or "buses" in config,
             "period": None,
             "payload": None,
         }
 
-        if "fdcan" in config:
-            fdcan = require_mapping(config["fdcan"], "fdcan", config_path)
-            period = parse_uint(
-                read_alias(fdcan, ("period_ns", "frames_integration_period_ns", "period"), "fdcan.period_ns", config_path),
-                "fdcan.period_ns",
-                config_path,
-            )
-            nominal_baud = parse_uint(
-                read_alias(fdcan, ("nominal_kbit", "nominal_baud", "Nominal_baud"), "fdcan.nominal_kbit", config_path),
-                "fdcan.nominal_kbit",
-                config_path,
-                max_value=0xFFFF,
-            )
-            data_baud = parse_uint(
-                read_alias(fdcan, ("data_kbit", "data_baud", "Data_baud"), "fdcan.data_kbit", config_path),
-                "fdcan.data_kbit",
-                config_path,
-                max_value=0xFFFF,
-            )
-            if nominal_baud not in VALID_NOMINAL_BAUDS:
-                fail(f"unsupported fdcan.nominal_kbit in {config_path}: {nominal_baud}")
-            if data_baud not in VALID_DATA_BAUDS:
-                fail(f"unsupported fdcan.data_kbit in {config_path}: {data_baud}")
+        if board_config["managed"]:
+            period_keys = ("period_ns", "frames_integration_period_ns", "period")
+            if "fdcan" in config:
+                fdcan = require_mapping(config["fdcan"], "fdcan", config_path)
+                period = parse_uint(
+                    read_alias(fdcan, period_keys, "fdcan.period_ns", config_path),
+                    "fdcan.period_ns", config_path,
+                )
+                rates = dict.fromkeys(interfaces, parse_bitrates(fdcan, "fdcan", config_path))
+            else:
+                buses = require_mapping(config["buses"], "buses", config_path)
+                expected = {f"bus{bus}" for bus in interfaces}
+                if set(buses) != expected:
+                    fail(f"buses must match network.host_interface_map in {config_path}: "
+                         f"missing {sorted(expected - set(buses))}, extra {sorted(set(buses) - expected)}")
+                if "period_ns" not in config:
+                    fail(f"missing period_ns alongside buses in {config_path}")
+                period = parse_uint(config["period_ns"], "period_ns", config_path)
+                rates = {}
+                for bus in interfaces:
+                    label = f"buses.bus{bus}"
+                    settings = require_mapping(buses[f"bus{bus}"], label, config_path)
+                    if any(key in settings for key in period_keys):
+                        fail(f"period not allowed in {label} in {config_path}; set period_ns alongside buses")
+                    rates[bus] = parse_bitrates(settings, label, config_path)
 
             board_config["period"] = period
-            board_config["classic_buses"] = [
-                enabled_buses[bus] and data_baud == 0
-                for bus in range(BUS_COUNT)
-            ]
+            payload_buses = []
+            for bus in range(BUS_COUNT):
+                nominal, data = rates.get(bus, (0, 0))
+                board_config["classic_buses"][bus] = enabled_buses[bus] and data == 0
+                payload_buses.append({
+                    "bus": bus, "enabled": enabled_buses[bus],
+                    "nominal_kbit": nominal, "data_kbit": data,
+                })
             board_config["payload"] = {
-                "data_plane": {
-                    "host_ip": config_host_ip,
-                },
+                "data_plane": {"host_ip": config_host_ip},
                 "frames_integration_period_ns": period,
-                "buses": [
-                    {
-                        "bus": bus,
-                        "enabled": enabled_buses[bus],
-                        "nominal_kbit": nominal_baud if enabled_buses[bus] else 0,
-                        "data_kbit": data_baud if enabled_buses[bus] else 0,
-                    }
-                    for bus in range(BUS_COUNT)
-                ],
+                "buses": payload_buses,
             }
 
         board_configs.append(board_config)

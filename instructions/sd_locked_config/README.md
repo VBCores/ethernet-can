@@ -28,7 +28,7 @@ Run commands from the repository root after installing the client. The example e
    sudo nano /opt/voltbro/ethernet-can/ethernetcan.json
    ```
 
-   Use the same computer IP. If you changed enabled buses on SD, match `host_interface_map`. Do not add `fdcan`.
+   Use the same computer IP. If you changed enabled buses on SD, match `host_interface_map`. Omit both `fdcan` and `buses`.
 7. Start the client:
 
    ```bash

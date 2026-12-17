@@ -26,7 +26,7 @@ Run commands from the repository root after installing the client. The example e
    sudo nano /opt/voltbro/ethernet-can/ethernetcan.json
    ```
 
-   Set `network.host_ip` to the same computer IP. This file has **no `fdcan` section**: settings come from the board. Keep it absent to continue using browser configuration.
+   Set `network.host_ip` to the same computer IP. This file has **no `fdcan` or `buses` section**: settings come from the board. Omit both to continue using browser configuration.
 7. Start the client:
 
    ```bash

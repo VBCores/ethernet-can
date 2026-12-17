@@ -29,4 +29,4 @@ First check [one board without SD](../router_no_sd/README.md). Here both boards 
 
 7. Check `systemctl status ethernet-can.service --no-pager`. In separate terminals run `candump vcan1.0` and `candump vcan2.0`. Frames should appear when the CAN devices transmit. Press Ctrl+C to stop viewing.
 
-Host JSON has no `fdcan`: the client waits for each board's saved settings. All boards must use the same computer IP, but distinct board IPs and interface names. When changing enabled buses, update interface maps; restart the service after changing classic/FD mode.
+Host JSON omits both `fdcan` and `buses`. The client waits for each board's saved settings. All boards must use the same computer IP, but distinct board IPs and interface names. When changing enabled buses, update interface maps; restart the service after changing classic/FD mode.

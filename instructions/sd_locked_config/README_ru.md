@@ -28,7 +28,7 @@
    sudo nano /opt/voltbro/ethernet-can/ethernetcan.json
    ```
 
-   Укажите тот же IP компьютера. Если изменили список шин на SD, согласуйте `host_interface_map`. Секцию `fdcan` не добавляйте.
+   Укажите тот же IP компьютера. Если изменили список шин на SD, согласуйте `host_interface_map`. Оставьте файл без секций `fdcan` и `buses`.
 7. Запустите клиент:
 
    ```bash

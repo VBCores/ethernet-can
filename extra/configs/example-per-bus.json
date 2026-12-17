@@ -1,0 +1,15 @@
+{
+  "network": {
+    "host_ip": "192.168.2.2",
+    "device_ip": "ethernetcan.local",
+    "host_interface_map": {
+      "bus0": "vcan1.0",
+      "bus1": "vcan1.1"
+    }
+  },
+  "period_ns": 10000000,
+  "buses": {
+    "bus0": {"nominal_kbit": 500, "data_kbit": 0},
+    "bus1": {"nominal_kbit": 1000, "data_kbit": 8000}
+  }
+}

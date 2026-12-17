@@ -2,6 +2,8 @@
 
 import copy
 import importlib.util
+import json
+import tempfile
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -11,6 +13,95 @@ LAUNCHER_PATH = Path(__file__).resolve().parents[1] / "extra" / "start_ethernet_
 SPEC = importlib.util.spec_from_file_location("start_ethernet_can", LAUNCHER_PATH)
 launcher = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(launcher)
+
+
+class HostConfigTest(unittest.TestCase):
+    def setUp(self):
+        self.example = LAUNCHER_PATH.parent / "configs" / "example-per-bus.json"
+        self.config = json.loads(self.example.read_text())
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "board.json"
+
+    def load(self):
+        self.path.write_text(json.dumps(self.config))
+        return launcher.load_board_configs([self.path])[2][0]
+
+    def test_per_bus_rest_cli_and_healthcheck(self):
+        host, interfaces, boards = launcher.load_board_configs([self.example])
+        board = boards[0]
+        self.assertTrue(board["managed"])
+        self.assertEqual(interfaces, ["vcan1.0", "vcan1.1"])
+        self.assertEqual(board["period"], 10_000_000)
+        expected = {
+            "data_plane": {"host_ip": host},
+            "frames_integration_period_ns": 10_000_000,
+            "buses": [
+                {"bus": 0, "enabled": True, "nominal_kbit": 500, "data_kbit": 0},
+                {"bus": 1, "enabled": True, "nominal_kbit": 1000, "data_kbit": 8000},
+                *[{"bus": n, "enabled": False, "nominal_kbit": 0, "data_kbit": 0}
+                  for n in range(2, 6)],
+            ],
+        }
+        with mock.patch.object(launcher.requests, "put", return_value=mock.Mock(status_code=200)) as put:
+            launcher.configure_board_via_rest(board, fail_on_error=True)
+        self.assertEqual(put.call_args.kwargs["json"], expected)
+        cmd = launcher.build_executable_args(host, boards)
+        self.assertEqual(cmd[-5:], ["--bus0", "vcan1.0", "--classic-bus0", "--bus1", "vcan1.1"])
+        self.assertEqual(launcher.config_matches(board["payload"], expected), (True, "ok"))
+        expected["buses"][1]["data_kbit"] = 0
+        self.assertEqual(launcher.config_matches(board["payload"], expected),
+                         (False, "bus1.data_kbit mismatch"))
+
+    def test_shared_legacy_and_board_managed(self):
+        del self.config["buses"]
+        del self.config["period_ns"]
+        self.assertFalse(self.load()["managed"])
+        self.config["fdcan"] = {"period": 0, "Nominal_baud": 250, "Data_baud": 0}
+        legacy = self.load()
+        self.assertEqual(legacy["classic_buses"], [True, True, False, False, False, False])
+        rates = self.config.pop("fdcan")
+        self.config["period_ns"] = rates.pop("period")
+        self.config["buses"] = {"bus1": rates, "bus0": rates}
+        self.assertEqual(self.load(), legacy)
+
+    def test_period_only_alongside_buses(self):
+        for key in ("period_ns", "frames_integration_period_ns", "period"):
+            with self.subTest(key=key), mock.patch.dict(self.config["buses"]["bus0"],
+                                                         {key: self.config["period_ns"]}):
+                with mock.patch.object(launcher.journal, "send") as log, self.assertRaises(SystemExit):
+                    self.load()
+                self.assertIn("set period_ns alongside buses", log.call_args.args[0])
+
+        del self.config["period_ns"]
+        with mock.patch.object(launcher.journal, "send"), self.assertRaises(SystemExit):
+            self.load()
+
+    def test_sparse_map_and_explicit_zero_period(self):
+        self.config["period_ns"] = 0
+        interfaces = self.config["network"]["host_interface_map"]
+        interfaces["bus5"] = interfaces.pop("bus0")
+        buses = self.config["buses"]
+        buses["bus5"] = buses.pop("bus0")
+        board = self.load()
+        self.assertEqual(board["period"], 0)
+        self.assertEqual(board["classic_buses"], [False] * 5 + [True])
+        self.assertEqual(board["payload"]["buses"][5]["nominal_kbit"], 500)
+
+    def test_invalid_per_bus_config(self):
+        buses = self.config["buses"]
+        for change in (
+            {"fdcan": {}}, {"buses": []}, {"buses": {"bus0": buses["bus0"]}},
+            {"buses": {**buses, "bus6": buses["bus0"]}}, {"period_ns": -1},
+            *[{"buses": {**buses, "bus1": value}} for value in (
+                None, {}, {"nominal_kbit": 500}, {"data_kbit": 2000},
+                {**buses["bus1"], "period_ns": 1}, {**buses["bus1"], "data_kbit": False},
+                {**buses["bus1"], "data_kbit": 500}, {**buses["bus1"], "nominal_kbit": 125.5},
+            )],
+        ):
+            with self.subTest(change=change), mock.patch.dict(self.config, change), \
+                    mock.patch.object(launcher.journal, "send"), self.assertRaises(SystemExit):
+                self.load()
 
 
 class BoardRuntimeCompatibleTest(unittest.TestCase):
